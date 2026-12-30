@@ -5,7 +5,7 @@
   'use strict';
 
   var STORAGE_KEY = 'econom-app-data';
-  var SCHEMA_VERSION = 5;
+  var SCHEMA_VERSION = 6;
 
   var CURRENCIES = { BYN: 'BYN', USD: '$', EUR: '€', RUB: '₽', UAH: '₴', KZT: '₸', PLN: 'zł' };
   var MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -47,6 +47,7 @@
     if (!data.version || data.version < 3) data = migrateV2(data);
     if (!data.version || data.version < 4) data = migrateV3(data);
     if (!data.version || data.version < 5) data = migrateV4(data);
+    if (!data.version || data.version < 6) data = migrateV5(data);
 
     var def = defaultData();
     data.version = SCHEMA_VERSION;
@@ -122,6 +123,12 @@
     return data;
   }
 
+  function migrateV5(data) {
+    data.version = 6;
+    (data.goals || []).forEach(function (g) { if (g.base == null) g.base = Number(g.saved) || 0; });
+    return data;
+  }
+
   function save() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
     catch (e) { toast('Не удалось сохранить данные'); }
@@ -143,6 +150,18 @@
   function toBase(amount, code) { return (Number(amount) || 0) * rateOf(code); }
   function accById(id) { return state.accounts.filter(function (a) { return a.id === id; })[0]; }
   function accCur(id) { var a = accById(id); return a ? (a.currency || baseCur()) : baseCur(); }
+  function goalById(id) { return state.goals.filter(function (g) { return g.id === id; })[0]; }
+  function convert(amount, fromCode, toCode) { return (Number(amount) || 0) * rateOf(fromCode) / rateOf(toCode); }
+  function savedFor(g) {
+    var s = Number(g.base) || 0;
+    state.transactions.forEach(function (t) {
+      if (t.type === 'goal' && t.goalId === g.id) {
+        var v = (t.goalAmount != null) ? t.goalAmount : t.amount;
+        s += (t.direction === 'in' ? v : -v);
+      }
+    });
+    return Math.max(0, Math.round(s * 100) / 100);
+  }
   function symbolOf(code) { return CURRENCIES[code] || code; }
   function fmtMoney(n, code) {
     code = code || baseCur();
@@ -273,7 +292,7 @@
   function renderSummary() {
     var r = periodRange(), inc = 0, exp = 0;
     state.transactions.forEach(function (t) {
-      if (t.type === 'transfer' || !inRange(t.date, r)) return;
+      if (t.type === 'transfer' || t.type === 'goal' || !inRange(t.date, r)) return;
       var v = toBase(t.amount, accCur(t.accountId));
       if (t.type === 'income') inc += v; else exp += v;
     });
@@ -313,7 +332,7 @@
     items.forEach(function (t) {
       if (!map[t.date]) { map[t.date] = { date: t.date, items: [], sum: 0 }; groups.push(map[t.date]); }
       map[t.date].items.push(t);
-      if (t.type !== 'transfer') {
+      if (t.type !== 'transfer' && t.type !== 'goal') {
         var v = toBase(t.amount, accCur(t.accountId));
         if (t.type === 'income') map[t.date].sum += v; else map[t.date].sum -= v;
       }
@@ -332,14 +351,25 @@
       g.items.forEach(function (t) {
         var btn = document.createElement('button');
         btn.className = 'tx-item'; btn.type = 'button';
-        var cat, sub, iconBg, amtCls, sign, amtText;
+        var cat, sub, iconBg, amtCls, sign, amtText, iconChar;
         if (t.type === 'transfer') {
           var fromCur = accCur(t.accountId), toCur = accCur(t.toAccountId);
           cat = 'Перевод';
           sub = accName(t.accountId) + ' → ' + accName(t.toAccountId);
-          iconBg = '#64748b'; amtCls = 'transfer'; sign = '⇄ ';
+          iconBg = '#64748b'; amtCls = 'transfer'; sign = '⇄ '; iconChar = '⇄';
           amtText = fmtMoney(t.amount, fromCur);
           if (fromCur !== toCur) sub += ' • ' + fmtMoney(t.amount, fromCur) + ' → ' + fmtMoney(t.toAmount, toCur);
+        } else if (t.type === 'goal') {
+          var gg = goalById(t.goalId);
+          var gname = gg ? gg.name : 'Цель';
+          var gcur2 = gg ? (gg.currency || baseCur()) : baseCur();
+          var gAmt = (t.goalAmount != null) ? t.goalAmount : t.amount;
+          cat = (t.direction === 'in' ? 'В цель: ' : 'Из цели: ') + gname;
+          sub = accName(t.accountId) + ' • ' + fmtMoney(gAmt, gcur2);
+          iconBg = '#8b5cf6'; iconChar = '🎯';
+          amtCls = t.direction === 'in' ? 'expense' : 'income';
+          sign = t.direction === 'in' ? '−' : '+';
+          amtText = fmtMoney(t.amount, accCur(t.accountId));
         } else {
           var cur = accCur(t.accountId);
           cat = t.category;
@@ -347,12 +377,16 @@
           if (state.accounts.length > 1) sub += (sub === '—' ? '' : ' • ') + accName(t.accountId);
           iconBg = colorFor(t.category); amtCls = t.type; sign = t.type === 'income' ? '+' : '−';
           amtText = fmtMoney(t.amount, cur);
+          iconChar = firstLetter(cat);
         }
         btn.innerHTML =
-          '<span class="tx-icon" style="background:' + iconBg + '">' + (t.type === 'transfer' ? '⇄' : firstLetter(cat)) + '</span>' +
+          '<span class="tx-icon" style="background:' + iconBg + '">' + iconChar + '</span>' +
           '<span class="tx-main"><span class="tx-cat">' + escapeHtml(cat) + '</span><span class="tx-sub">' + escapeHtml(sub) + '</span></span>' +
           '<span class="tx-amt ' + amtCls + '">' + sign + amtText + '</span>';
-        btn.addEventListener('click', function () { openTxSheet(t.id); });
+        btn.addEventListener('click', function () {
+          if (t.type === 'goal') { toast('Операция цели — управляйте на вкладке «Планы»'); return; }
+          openTxSheet(t.id);
+        });
         box.appendChild(btn);
       });
       wrap.appendChild(head); wrap.appendChild(box); list.appendChild(wrap);
@@ -369,6 +403,8 @@
       else if (t.type === 'transfer') {
         if (t.accountId === acc.id) b -= t.amount;
         if (t.toAccountId === acc.id) b += (t.toAmount != null ? t.toAmount : t.amount);
+      } else if (t.type === 'goal' && t.accountId === acc.id) {
+        if (t.direction === 'in') b -= t.amount; else b += t.amount;
       }
     });
     return b;
@@ -376,7 +412,7 @@
   function monthTotals(d) {
     var r = monthRange(d), inc = 0, exp = 0, byCat = {};
     state.transactions.forEach(function (t) {
-      if (t.type === 'transfer' || !inRange(t.date, r)) return;
+      if (t.type === 'transfer' || t.type === 'goal' || !inRange(t.date, r)) return;
       var v = toBase(t.amount, accCur(t.accountId));
       if (t.type === 'income') inc += v;
       else { exp += v; byCat[t.category] = (byCat[t.category] || 0) + v; }
@@ -466,19 +502,27 @@
   }
 
   function goalCard(g) {
-    var pct = g.target > 0 ? Math.round(g.saved / g.target * 100) : 0;
+    var saved = savedFor(g);
+    var pct = g.target > 0 ? Math.round(saved / g.target * 100) : 0;
     var card = document.createElement('div'); card.className = 'card plan-card';
-    var left = g.target - g.saved;
+    var left = g.target - saved;
     var gcur = g.currency || baseCur();
     card.innerHTML =
       '<div class="goal-head"><span class="plan-name">' + escapeHtml(g.name) + '</span>' +
-      '<span class="plan-vals">' + fmtMoney(g.saved, gcur) + ' / ' + fmtMoney(g.target, gcur) + '</span></div>' +
+      '<span class="plan-vals">' + fmtMoney(saved, gcur) + ' / ' + fmtMoney(g.target, gcur) + '</span></div>' +
       '<div class="progress income"><span style="width:' + Math.min(100, pct) + '%"></span></div>' +
       '<div class="plan-foot"><span class="muted">' + pct + '%</span><span class="muted">' + (left > 0 ? 'Осталось ' + fmtMoney(left, gcur) : 'Цель достигнута 🎉') + '</span></div>';
     var actions = document.createElement('div'); actions.className = 'goal-actions';
-    actions.appendChild(miniBtn('Пополнить', function () { goalAddForm(g); }));
+    actions.appendChild(miniBtn('Пополнить', function () { goalContributeForm(g); }));
+    actions.appendChild(miniBtn('Вернуть', function () { goalReturnForm(g); }));
     actions.appendChild(miniBtn('Изменить', function () { goalForm(g); }));
-    actions.appendChild(miniBtn('Удалить', function () { confirmDelete('цель', function () { state.goals = state.goals.filter(function (x) { return x.id !== g.id; }); save(); renderPlans(); }); }, true));
+    actions.appendChild(miniBtn('Удалить', function () {
+      confirmDelete('цель', function () {
+        state.goals = state.goals.filter(function (x) { return x.id !== g.id; });
+        state.transactions = state.transactions.filter(function (t) { return !(t.type === 'goal' && t.goalId === g.id); });
+        save(); renderAll();
+      });
+    }, true));
     card.appendChild(actions);
     return card;
   }
@@ -588,7 +632,7 @@
       var d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       var r = monthRange(d), inc = 0, exp = 0;
       state.transactions.forEach(function (t) {
-        if (t.type === 'transfer' || !inRange(t.date, r)) return;
+        if (t.type === 'transfer' || t.type === 'goal' || !inRange(t.date, r)) return;
         var v = toBase(t.amount, accCur(t.accountId));
         if (t.type === 'income') inc += v; else exp += v;
       });
@@ -1147,26 +1191,68 @@
         { key: 'target', label: 'Цель, сумма', type: 'number', value: g ? g.target : '', placeholder: '3000' },
         { key: 'currency', label: 'Валюта цели', type: 'select', value: g ? (g.currency || baseCur()) : baseCur(), options: currencyOptions() }
       ],
-      onDelete: g ? function () { state.goals = state.goals.filter(function (x) { return x.id !== g.id; }); save(); closeForm(); renderPlans(); } : null,
+      onDelete: g ? function () {
+        state.goals = state.goals.filter(function (x) { return x.id !== g.id; });
+        state.transactions = state.transactions.filter(function (t) { return !(t.type === 'goal' && t.goalId === g.id); });
+        save(); closeForm(); renderAll();
+      } : null,
       onSubmit: function (v) {
         var target = parseAmount(v.target);
         if (!v.name.trim() || !target || target <= 0) { toast('Заполните все поля'); return; }
         if (g) { g.name = v.name.trim(); g.target = target; g.currency = v.currency; }
-        else state.goals.push({ id: uid(), name: v.name.trim(), target: target, saved: 0, currency: v.currency });
+        else state.goals.push({ id: uid(), name: v.name.trim(), target: target, base: 0, currency: v.currency });
         save(); closeForm(); renderPlans(); toast('Сохранено');
       }
     });
   }
-  function goalAddForm(g) {
+
+  function accountOptions() {
+    return state.accounts.map(function (a) { return { value: a.id, label: a.name + ' · ' + symbolOf(a.currency || baseCur()) }; });
+  }
+
+  function goalContributeForm(g) {
+    var gcur = g.currency || baseCur();
+    var opts = accountOptions();
     openForm({
       title: 'Пополнить: ' + g.name,
-      fields: [{ key: 'amount', label: 'Сумма (' + symbolOf(g.currency || baseCur()) + ')', type: 'number', value: '', placeholder: '100' }],
+      fields: [
+        { key: 'account', label: 'Списать со счёта', type: 'select', value: opts[0] && opts[0].value, options: opts },
+        { key: 'amount', label: 'Сумма (' + symbolOf(gcur) + ')', type: 'number', value: '', placeholder: '100' }
+      ],
       submitLabel: 'Пополнить',
       onSubmit: function (v) {
         var amount = parseAmount(v.amount);
-        if (!amount || amount === 0) { toast('Введите сумму'); return; }
-        g.saved = Math.max(0, (Number(g.saved) || 0) + amount);
-        save(); closeForm(); renderPlans(); toast('Готово');
+        if (!amount || amount <= 0) { toast('Введите сумму'); return; }
+        var acc = accById(v.account);
+        if (!acc) { toast('Выберите счёт'); return; }
+        var accAmt = convert(amount, gcur, acc.currency || baseCur());
+        state.transactions.push({ id: uid(), type: 'goal', direction: 'in', goalId: g.id, accountId: acc.id, amount: accAmt, goalAmount: amount, category: 'Цель', place: g.name, date: todayISO(), note: '', createdAt: Date.now() });
+        save(); closeForm(); renderAll(); toast('Цель пополнена');
+      }
+    });
+  }
+
+  function goalReturnForm(g) {
+    var saved = savedFor(g);
+    var gcur = g.currency || baseCur();
+    if (saved <= 0) { toast('На цели нет накоплений'); return; }
+    var opts = accountOptions();
+    openForm({
+      title: 'Вернуть с цели: ' + g.name,
+      fields: [
+        { key: 'account', label: 'Зачислить на счёт', type: 'select', value: opts[0] && opts[0].value, options: opts },
+        { key: 'amount', label: 'Сумма (' + symbolOf(gcur) + '), макс. ' + fmtMoney(saved, gcur), type: 'number', value: '', placeholder: String(saved) }
+      ],
+      submitLabel: 'Вернуть',
+      onSubmit: function (v) {
+        var amount = parseAmount(v.amount);
+        if (!amount || amount <= 0) { toast('Введите сумму'); return; }
+        if (amount > saved + 0.001) { toast('Не больше ' + fmtMoney(saved, gcur)); return; }
+        var acc = accById(v.account);
+        if (!acc) { toast('Выберите счёт'); return; }
+        var accAmt = convert(amount, gcur, acc.currency || baseCur());
+        state.transactions.push({ id: uid(), type: 'goal', direction: 'out', goalId: g.id, accountId: acc.id, amount: accAmt, goalAmount: amount, category: 'Цель', place: g.name, date: todayISO(), note: '', createdAt: Date.now() });
+        save(); closeForm(); renderAll(); toast('Деньги возвращены на счёт');
       }
     });
   }
