@@ -5,7 +5,7 @@
   'use strict';
 
   var STORAGE_KEY = 'econom-app-data';
-  var SCHEMA_VERSION = 4;
+  var SCHEMA_VERSION = 5;
 
   var CURRENCIES = { BYN: 'BYN', USD: '$', EUR: '€', RUB: '₽', UAH: '₴', KZT: '₸', PLN: 'zł' };
   var MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -46,6 +46,7 @@
     if (!data.version || data.version < 2) data = migrateV1(data);
     if (!data.version || data.version < 3) data = migrateV2(data);
     if (!data.version || data.version < 4) data = migrateV3(data);
+    if (!data.version || data.version < 5) data = migrateV4(data);
 
     var def = defaultData();
     data.version = SCHEMA_VERSION;
@@ -65,6 +66,7 @@
     if (!data.settings.rates || typeof data.settings.rates !== 'object') data.settings.rates = {};
     var base = data.settings.currency;
     data.accounts.forEach(function (a) { if (!a.currency) a.currency = base; });
+    data.goals.forEach(function (g) { if (!g.currency) g.currency = base; });
     var fallbackAcc = data.accounts[0].id;
     data.transactions.forEach(function (t) {
       if (!t.accountId) t.accountId = fallbackAcc;
@@ -110,6 +112,13 @@
     var base = data.settings.currency || 'BYN';
     (data.accounts || []).forEach(function (a) { if (!a.currency) a.currency = base; });
     (data.transactions || []).forEach(function (t) { if (t.type === 'transfer' && (t.toAmount == null)) t.toAmount = t.amount; });
+    return data;
+  }
+
+  function migrateV4(data) {
+    data.version = 5;
+    var base = (data.settings && data.settings.currency) || 'BYN';
+    (data.goals || []).forEach(function (g) { if (!g.currency) g.currency = base; });
     return data;
   }
 
@@ -460,11 +469,12 @@
     var pct = g.target > 0 ? Math.round(g.saved / g.target * 100) : 0;
     var card = document.createElement('div'); card.className = 'card plan-card';
     var left = g.target - g.saved;
+    var gcur = g.currency || baseCur();
     card.innerHTML =
       '<div class="goal-head"><span class="plan-name">' + escapeHtml(g.name) + '</span>' +
-      '<span class="plan-vals">' + fmtMoney(g.saved) + ' / ' + fmtMoney(g.target) + '</span></div>' +
+      '<span class="plan-vals">' + fmtMoney(g.saved, gcur) + ' / ' + fmtMoney(g.target, gcur) + '</span></div>' +
       '<div class="progress income"><span style="width:' + Math.min(100, pct) + '%"></span></div>' +
-      '<div class="plan-foot"><span class="muted">' + pct + '%</span><span class="muted">' + (left > 0 ? 'Осталось ' + fmtMoney(left) : 'Цель достигнута 🎉') + '</span></div>';
+      '<div class="plan-foot"><span class="muted">' + pct + '%</span><span class="muted">' + (left > 0 ? 'Осталось ' + fmtMoney(left, gcur) : 'Цель достигнута 🎉') + '</span></div>';
     var actions = document.createElement('div'); actions.className = 'goal-actions';
     actions.appendChild(miniBtn('Пополнить', function () { goalAddForm(g); }));
     actions.appendChild(miniBtn('Изменить', function () { goalForm(g); }));
@@ -1134,13 +1144,15 @@
       title: g ? 'Изменить цель' : 'Новая цель',
       fields: [
         { key: 'name', label: 'Название', type: 'text', value: g ? g.name : '', placeholder: 'Отпуск' },
-        { key: 'target', label: 'Цель, сумма (' + symbolOf(baseCur()) + ')', type: 'number', value: g ? g.target : '', placeholder: '3000' }
+        { key: 'target', label: 'Цель, сумма', type: 'number', value: g ? g.target : '', placeholder: '3000' },
+        { key: 'currency', label: 'Валюта цели', type: 'select', value: g ? (g.currency || baseCur()) : baseCur(), options: currencyOptions() }
       ],
       onDelete: g ? function () { state.goals = state.goals.filter(function (x) { return x.id !== g.id; }); save(); closeForm(); renderPlans(); } : null,
       onSubmit: function (v) {
         var target = parseAmount(v.target);
         if (!v.name.trim() || !target || target <= 0) { toast('Заполните все поля'); return; }
-        if (g) { g.name = v.name.trim(); g.target = target; } else state.goals.push({ id: uid(), name: v.name.trim(), target: target, saved: 0 });
+        if (g) { g.name = v.name.trim(); g.target = target; g.currency = v.currency; }
+        else state.goals.push({ id: uid(), name: v.name.trim(), target: target, saved: 0, currency: v.currency });
         save(); closeForm(); renderPlans(); toast('Сохранено');
       }
     });
@@ -1148,7 +1160,7 @@
   function goalAddForm(g) {
     openForm({
       title: 'Пополнить: ' + g.name,
-      fields: [{ key: 'amount', label: 'Сумма (' + symbolOf(baseCur()) + ')', type: 'number', value: '', placeholder: '100' }],
+      fields: [{ key: 'amount', label: 'Сумма (' + symbolOf(g.currency || baseCur()) + ')', type: 'number', value: '', placeholder: '100' }],
       submitLabel: 'Пополнить',
       onSubmit: function (v) {
         var amount = parseAmount(v.amount);
