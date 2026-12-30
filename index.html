@@ -44,7 +44,7 @@
       <div class="balance-top">
         <div>
           <div class="muted small">Баланс за период</div>
-          <div class="balance-value" id="balance-value">0,00 Br</div>
+          <div class="balance-value" id="balance-value">0,00 BYN</div>
         </div>
         <select id="period-select" class="period-select" aria-label="Период">
           <option value="month">Этот месяц</option>
@@ -56,11 +56,11 @@
       <div class="balance-split">
         <div class="split income">
           <span class="muted small">Доходы</span>
-          <b id="income-value">0,00 Br</b>
+          <b id="income-value">0,00 BYN</b>
         </div>
         <div class="split expense">
           <span class="muted small">Расходы</span>
-          <b id="expense-value">0,00 Br</b>
+          <b id="expense-value">0,00 BYN</b>
         </div>
       </div>
     </section>
@@ -158,6 +158,11 @@
     <span>На счёт</span>
     <div id="tx-to-accounts" class="chips"></div>
   </div>
+
+  <label class="field hidden" id="tx-to-amount-field">
+    <span id="tx-to-amount-label">Получено на счёт</span>
+    <input id="tx-to-amount" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" />
+  </label>
 
   <div class="field" id="tx-category-field">
     <span>Категория</span>
