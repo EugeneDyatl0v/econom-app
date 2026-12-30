@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#4f46e5" />
 <title>Эконом — трекер финансов</title>
-<meta name="description" content="Трекер доходов и расходов с категориями и местами трат" />
+<meta name="description" content="Трекер доходов и расходов: категории, места, бюджеты, цели, долги, статистика" />
 
 <!-- iOS PWA -->
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -67,8 +67,18 @@
 
     <!-- Операции -->
     <section id="view-transactions" class="view">
+      <div class="quick-templates" id="quick-templates"></div>
+
       <div class="list-head">
-        <h2>Операции</h2>
+        <div class="row-between">
+          <h2>Операции</h2>
+          <div class="type-filter" id="type-filter">
+            <button class="tf active" data-type="all">Все</button>
+            <button class="tf" data-type="income">Доходы</button>
+            <button class="tf" data-type="expense">Расходы</button>
+            <button class="tf" data-type="transfer">Переводы</button>
+          </div>
+        </div>
         <input id="search-input" class="search" type="search" placeholder="Поиск по категории, месту, заметке" />
       </div>
       <div id="transactions-list" class="tx-list"></div>
@@ -77,6 +87,12 @@
         <p>Пока нет операций</p>
         <p class="muted small">Нажмите кнопку «+», чтобы добавить первую.</p>
       </div>
+    </section>
+
+    <!-- Планы: бюджеты, цели, долги, итоги -->
+    <section id="view-plans" class="view hidden">
+      <h2>Планы и итоги</h2>
+      <div id="plans-content"></div>
     </section>
 
     <!-- Статистика -->
@@ -96,6 +112,10 @@
     <button class="tab active" data-view="transactions">
       <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2H4V6Zm0 4h16v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8Zm3 4a1 1 0 1 0 0 2h4a1 1 0 1 0 0-2H7Z"/></svg>
       <span>Операции</span>
+    </button>
+    <button class="tab" data-view="plans">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V3Zm1 1.1V11h6.9A9 9 0 0 0 13 4.1Z"/></svg>
+      <span>Планы</span>
     </button>
     <button class="tab" data-view="stats">
       <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M5 13a1 1 0 0 1 1 1v5a1 1 0 1 1-2 0v-5a1 1 0 0 1 1-1Zm7-6a1 1 0 0 1 1 1v11a1 1 0 1 1-2 0V8a1 1 0 0 1 1-1Zm7 3a1 1 0 0 1 1 1v8a1 1 0 1 1-2 0v-8a1 1 0 0 1 1-1Z"/></svg>
@@ -121,6 +141,7 @@
   <div class="segmented" id="tx-type">
     <button class="seg active" data-type="expense" type="button">Расход</button>
     <button class="seg" data-type="income" type="button">Доход</button>
+    <button class="seg" data-type="transfer" type="button">Перевод</button>
   </div>
 
   <label class="field">
@@ -128,12 +149,22 @@
     <input id="tx-amount" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" />
   </label>
 
-  <div class="field">
+  <div class="field" id="tx-account-field">
+    <span id="tx-account-label">Счёт</span>
+    <div id="tx-accounts" class="chips"></div>
+  </div>
+
+  <div class="field hidden" id="tx-to-account-field">
+    <span>На счёт</span>
+    <div id="tx-to-accounts" class="chips"></div>
+  </div>
+
+  <div class="field" id="tx-category-field">
     <span>Категория</span>
     <div id="tx-categories" class="chips"></div>
   </div>
 
-  <div class="field">
+  <div class="field" id="tx-place-field">
     <span>Место</span>
     <div id="tx-places" class="chips"></div>
   </div>
@@ -150,13 +181,28 @@
 
   <div class="sheet-actions">
     <button class="btn ghost hidden" id="tx-delete" type="button">Удалить</button>
+    <button class="btn ghost" id="tx-favorite" type="button" title="Сохранить как шаблон">⭐</button>
     <span class="spacer"></span>
     <button class="btn ghost" id="tx-cancel" type="button">Отмена</button>
     <button class="btn primary" id="tx-save" type="button">Сохранить</button>
   </div>
 </div>
 
-<!-- Модалка ввода (категория/место) -->
+<!-- Универсальная форма -->
+<div class="sheet-backdrop hidden" id="form-backdrop"></div>
+<div class="sheet small hidden" id="form-sheet" role="dialog" aria-modal="true">
+  <div class="sheet-handle"></div>
+  <h3 id="form-title">Форма</h3>
+  <div id="form-fields"></div>
+  <div class="sheet-actions">
+    <button class="btn ghost hidden" id="form-delete" type="button">Удалить</button>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="form-cancel" type="button">Отмена</button>
+    <button class="btn primary" id="form-ok" type="button">Сохранить</button>
+  </div>
+</div>
+
+<!-- Быстрый ввод (категория/место) -->
 <div class="sheet-backdrop hidden" id="prompt-backdrop"></div>
 <div class="sheet small hidden" id="prompt-sheet" role="dialog" aria-modal="true">
   <div class="sheet-handle"></div>
@@ -171,7 +217,7 @@
   </div>
 </div>
 
-<!-- Модалка подтверждения -->
+<!-- Подтверждение -->
 <div class="sheet-backdrop hidden" id="confirm-backdrop"></div>
 <div class="sheet small hidden" id="confirm-sheet" role="dialog" aria-modal="true">
   <div class="sheet-handle"></div>

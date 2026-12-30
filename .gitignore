@@ -1,0 +1,12 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Локальные бэкапы данных приложения
+econom-backup-*.json
+
+# Логи
+*.log
