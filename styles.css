@@ -124,10 +124,10 @@ h2{font-size:16px;margin:6px 0 12px}
   flex:0 0 40px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
   font-weight:700;font-size:15px;color:#fff;
 }
-.tx-main{flex:1;min-width:0}
-.tx-cat{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tx-sub{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.tx-amt{font-weight:700;font-size:15px;white-space:nowrap}
+.tx-main{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.tx-cat{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tx-sub{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;max-width:100%}
+.tx-amt{flex:0 0 auto;font-weight:700;font-size:15px;white-space:nowrap;margin-left:8px}
 .tx-amt.income{color:var(--income)}
 .tx-amt.expense{color:var(--expense)}
 

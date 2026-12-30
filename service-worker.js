@@ -2,7 +2,7 @@
    ВАЖНО: кэшируются только файлы приложения (код, стили, иконки).
    Пользовательские данные хранятся в localStorage и НЕ затрагиваются. */
 
-var CACHE = 'econom-v1';
+var CACHE = 'econom-v2';
 var ASSETS = [
   './',
   './index.html',
@@ -49,15 +49,14 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  // Остальные ресурсы: из кэша, иначе из сети (и кэшируем).
+  // Остальные ресурсы: сначала сеть (свежий код), при офлайне — из кэша.
   event.respondWith(
-    caches.match(req).then(function (cached) {
-      if (cached) return cached;
-      return fetch(req).then(function (resp) {
-        var copy = resp.clone();
-        caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
-        return resp;
-      }).catch(function () { return cached; });
+    fetch(req).then(function (resp) {
+      var copy = resp.clone();
+      caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
+      return resp;
+    }).catch(function () {
+      return caches.match(req);
     })
   );
 });
